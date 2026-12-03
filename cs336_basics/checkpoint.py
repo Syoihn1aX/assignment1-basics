@@ -4,7 +4,7 @@ from typing import BinaryIO, IO
 import torch
 
 
-def run_save_chechpoint(
+def run_save_checkpoint(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
     iteration: int,

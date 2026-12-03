@@ -598,7 +598,7 @@ def run_save_checkpoint(
             we've completed.
         out (str | os.PathLike | BinaryIO | IO[bytes]): Path or file-like object to serialize the model, optimizer, and iteration to.
     """
-    return checkpoint.run_save_chechpoint(model,optimizer,iteration,out)
+    return checkpoint.run_save_checkpoint(model,optimizer,iteration,out)
 
 
 def run_load_checkpoint(
