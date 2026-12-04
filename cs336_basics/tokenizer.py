@@ -5,7 +5,7 @@ import os
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from collections import Counter
+from collections import Counter, defaultdict
 
 PAT = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
 
@@ -182,61 +182,188 @@ def merge_pair(word, pair):
     return tuple(merged)
 
 def train_bpe(input_path, vocab_size, special_tokens):
-    special_tokens = list(dict.fromkeys(
-        token for token in (special_tokens or []) if token
-    ))
+    special_tokens = list(
+        dict.fromkeys(
+            token
+            for token in (special_tokens or [])
+            if token
+        )
+    )
 
     if vocab_size < 256 + len(special_tokens):
-        raise ValueError("vocab_size is too small")
+        raise ValueError(
+            "vocab_size is too small"
+        )
 
-    with open(input_path, "r", encoding="utf-8") as f:
-        text = f.read()
+    with open(
+        input_path,
+        "r",
+        encoding="utf-8",
+    ) as file:
+        text = file.read()
 
     pretoken_counts = Counter()
 
-    for segment in split_special_tokens(text, special_tokens):
+    for segment in split_special_tokens(
+        text,
+        special_tokens,
+    ):
         if segment in special_tokens:
             continue
-        for match in regex.finditer(PAT, segment):
+
+        for match in regex.finditer(
+            PAT,
+            segment,
+        ):
             pretoken_counts[match.group()] += 1
 
+    # 将每个 pre-token 转换成字节符号序列
     word_counts = {}
 
     for pretoken, frequency in pretoken_counts.items():
-        byte_word = tuple(bytes([b]) for b in pretoken.encode("utf-8"))
-        word_counts[byte_word] = (word_counts.get(byte_word, 0) + frequency)
-    vocab = {i: bytes([i]) for i in range(256)}
+        byte_word = tuple(
+            bytes([byte])
+            for byte in pretoken.encode("utf-8")
+        )
+
+        word_counts[byte_word] = (
+            word_counts.get(byte_word, 0)
+            + frequency
+        )
+
+    # 每个 unique word 分配一个编号
+    words = []
+    freqs = []
+
+    for word, frequency in word_counts.items():
+        words.append(word)
+        freqs.append(frequency)
+
+    # pair 的全局加权频次
+    pair_counts = Counter()
+
+    # pair 到 word 编号的倒排索引
+    pair_to_words = defaultdict(set)
+
+    def word_pairs(word):
+        """
+        返回当前 word 中所有相邻 pair 的出现次数。
+        """
+        return Counter(
+            (
+                word[index],
+                word[index + 1],
+            )
+            for index in range(len(word) - 1)
+        )
+
+    # 初始化 pair 统计和倒排索引
+    for word_index, word in enumerate(words):
+        local_pairs = word_pairs(word)
+
+        for pair, count in local_pairs.items():
+            pair_counts[pair] += (
+                count * freqs[word_index]
+            )
+            pair_to_words[pair].add(word_index)
+
+    # 初始 byte vocabulary
+    vocab = {
+        index: bytes([index])
+        for index in range(256)
+    }
+
     merges = []
 
-    num_merges = vocab_size - 256 - len(special_tokens)
-    for _ in range(num_merges):
-        pair_counts = Counter()
-        for word, frequency in word_counts.items():
-            for i in range(len(word) - 1):
-                pair = (word[i], word[i + 1])
-                pair_counts[pair] += frequency
+    num_merges = (
+        vocab_size
+        - 256
+        - len(special_tokens)
+    )
 
+    for _ in range(num_merges):
         if not pair_counts:
             break
 
-        best_pair = max(pair_counts, key=lambda pair: (pair_counts[pair], pair))
+        # 保持参考实现的平局规则
+        best_pair = max(
+            pair_counts,
+            key=lambda pair: (
+                pair_counts[pair],
+                pair,
+            ),
+        )
+
+        if pair_counts[best_pair] <= 0:
+            break
+
         merges.append(best_pair)
-        new_token = best_pair[0] + best_pair[1]
+
+        # 创建新的合并 token
+        new_token = (
+            best_pair[0]
+            + best_pair[1]
+        )
 
         vocab[len(vocab)] = new_token
-        new_word_counts = {}
 
-        for word, frequency in word_counts.items():
-            merged_word = merge_pair(word, best_pair)
-            new_word_counts[merged_word] = (
-                new_word_counts.get(merged_word, 0) + frequency
+        # 只有包含 best_pair 的 word 会受到影响
+        affected_words = pair_to_words.pop(
+            best_pair,
+            set(),
+        )
+
+        for word_index in affected_words:
+            old_word = words[word_index]
+            frequency = freqs[word_index]
+
+            # 删除旧 word 中所有 pair 的贡献
+            old_pairs = word_pairs(old_word)
+
+            for pair, count in old_pairs.items():
+                pair_counts[pair] -= (
+                    count * frequency
+                )
+
+                pair_to_words[pair].discard(
+                    word_index
+                )
+
+                # 删除频次为 0 的旧 pair
+                if pair_counts[pair] <= 0:
+                    del pair_counts[pair]
+
+                # 删除不再属于任何 word 的倒排索引
+                if not pair_to_words[pair]:
+                    pair_to_words.pop(
+                        pair,
+                        None,
+                    )
+
+            # 执行当前 merge
+            new_word = merge_pair(
+                old_word,
+                best_pair,
             )
 
-        word_counts = new_word_counts
+            words[word_index] = new_word
 
+            # 添加新 word 中所有 pair 的贡献
+            new_pairs = word_pairs(new_word)
+
+            for pair, count in new_pairs.items():
+                pair_counts[pair] += (
+                    count * frequency
+                )
+                pair_to_words[pair].add(
+                    word_index
+                )
+
+    # 特殊 token 放在 vocabulary 的最后
     for token in special_tokens:
-
-            vocab[len(vocab)] = token.encode("utf-8")
+        vocab[len(vocab)] = token.encode(
+            "utf-8"
+        )
 
     return vocab, merges
 def get_tokenizer(vocab, merges, special_tokens=None) -> Any:
