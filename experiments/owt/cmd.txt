@@ -1,0 +1,10 @@
+uv run python prepare_owt.py
+uv run python train.py \
+  --train-data data/owt_train_tokens.npy --valid-data data/owt_valid_tokens.npy \
+  --vocab-size 32000 --context-length 256 \
+  --d-model 512 --num-layers 4 --num-heads 16 --d-ff 1344 \
+  --batch-size 32 --num-steps 40000 \
+  --eval-interval 1000 --eval-iters 20 --save-interval 2000 \
+  --learning-rate 1e-3 --min-learning-rate 1e-4 --warmup-iters 1000 \
+  --weight-decay 0.01 --max-grad-norm 1.0 \
+  --checkpoint-dir out/ckpt_owt --log-file out/train_owt.log

@@ -1,0 +1,9 @@
+uv run python train.py \
+  --train-data data/train_tokens.npy --valid-data data/valid_tokens.npy \
+  --vocab-size 10000 --context-length 256 \
+  --d-model 512 --num-layers 8 --num-heads 16 --d-ff 1344 \
+  --batch-size 32 --num-steps 40000 \
+  --eval-interval 1000 --eval-iters 20 --save-interval 40000 \
+  --learning-rate 1e-3 --min-learning-rate 1e-4 --warmup-iters 1000 \
+  --weight-decay 0.01 --max-grad-norm 1.0 \
+  --checkpoint-dir out/23_depth_8l --log-file experiments/23_depth_8l/train.log
