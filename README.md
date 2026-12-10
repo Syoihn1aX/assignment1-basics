@@ -3,13 +3,15 @@
 个人仓库：<https://github.com/Syoihn1aX/assignment1-basics>
 
 本项目基于 Stanford CS336 Assignment 1 框架，从零实现了字节级 BPE 分词器、Transformer
-语言模型、优化器与训练基础设施，并在 TinyStories 上完成了训练、消融与超参数实验。
+语言模型、优化器与训练基础设施，并在 TinyStories 与 OpenWebText 上完成了训练、消融、
+超参数扫描、深度扫描与生成实验。
 官方作业文档见 [`cs336_assignment1_basics.pdf`](./cs336_assignment1_basics.pdf)。
 
 ## 仓库信息
 
 - 开发分支：`lab5-work`
-- 最新提交：以 `git log --oneline -1` 为准
+- 项目基础：`stanford-cs336/assignment1-basics` 原版 starter（基线提交 `a158843`）
+- 最新提交：`c3c3c63`（深度扫描与图表）
 
 ## 新增与修改的文件
 
@@ -27,7 +29,9 @@
 | `train.py` | 新增 | 训练循环：命令行配置、memmap 数据、AdamW + cosine + 梯度裁剪、定期验证、checkpoint、日志、消融开关 |
 | `prepare_tinystories.py` | 新增 | 训练 TinyStories tokenizer 并编码为 uint16 npy |
 | `prepare_owt.py` | 新增 | 同上，用于 OpenWebText（32K 词表） |
-| `generate.py` | 新增 | 加载 checkpoint 并按温度 / top-p 生成文本 |
+| `generate.py` / `generate_owt.py` | 新增 | 加载 checkpoint 并按温度 / top-p 生成文本（两个数据集） |
+| `run_depth_sweep.sh` / `make_depth_figures.py` | 新增 | 深度扫描（2/4/6/8 层 + 同参数对照）的批量训练与出图 |
+| `run_owt_pipeline.sh` | 新增 | OWT 流水线：等编码结束 → 训练 → 生成 |
 | `make_smoke_data.py` / `overfit_one_batch.py` | 新增 | 冒烟测试与单 batch 过拟合调试 |
 | `tests/adapters.py` | 修改 | 把官方测试接到个人实现（测试文件本身未改动） |
 | `pyproject.toml`、`uv.lock` | 修改 | 固定 `torch==2.6.0`（服务器驱动为 CUDA 12.4） |
@@ -75,6 +79,20 @@ uv run pytest -q tests/
 batch 扫描（固定 2000 万 token）：batch 1 → 2.495，8 → 1.833，32 → 1.760，64 → 1.844；
 吞吐从 ~1k token/s（batch 1）提升到 ~135k token/s（batch 64）。
 
+### 模型深度扫描
+
+固定 3.28 亿 token 预算，2/4/6/8 层对比 + 同参数量对照：
+
+| 配置 | 参数量 | 最终 valid | 总耗时 |
+|---|---|---|---|
+| 2 层 × 512 | 16.5M | 1.4307 | 26 min |
+| 4 层 × 512（基线） | 22.7M | 1.3219 | 41 min |
+| 6 层 × 512 | 28.9M | 1.2707 | 59 min |
+| 8 层 × 512 | 35.2M | 1.2448 | 76 min |
+| 8 层 × 384（同参数） | 21.8M | 1.2871 | 58 min |
+
+结论：4→6 层收益最大、6→8 层递减；同参数量时“更深更窄”更划算；单位时间最优为 6 层。
+
 ### OpenWebText
 
 32K BPE、27.27 亿训练 token，同架构同步数（40k）训练：
@@ -88,7 +106,7 @@ batch 扫描（固定 2000 万 token）：batch 1 → 2.495，8 → 1.833，32 �
 OWT 模型的生成文本语法基本正确，但语义发散、重复明显；原因（数据熵更高、词表更大、
 覆盖不足）见 `REPORT.md`。
 
-完整曲线见 `figures/`（fig01~fig11），逐条记录见 `experiments.md`，整理后的报告见 `REPORT.md`。
+完整曲线见 `figures/`（fig01~fig14），逐条记录见 `experiments.md`，整理后的报告见 `REPORT.md`。
 
 基线模型（`01_ts_40k_16heads`，valid 1.307 @ 38k）生成样例（temperature 0.8，top-p 0.9）：
 
@@ -157,17 +175,28 @@ train.py               训练循环
 prepare_tinystories.py TinyStories 编码
 prepare_owt.py         OpenWebText 编码
 generate.py            文本生成
-experiments/           每个实验的 cmd.txt 与 train.log
-figures/               实验曲线（fig01~fig09）
+run_depth_sweep.sh     深度扫描批量训练
+make_depth_figures.py  深度扫描出图
+run_owt_pipeline.sh    OWT 训练流水线
+experiments/           每个实验的 cmd.txt（训练日志体积大，未入库）
+figures/               实验曲线（fig01~fig14）
 REPORT.md              整理后的实验报告
 ANSWERS.md             书面题回答
 experiments.md         实验原始记录
 ```
 
-## 待完成
+## 实验索引
 
-- （可选）lr=100 的 NaN 级发散实验；
-- 实验报告与 README 的最终定稿与提交。
+| 目录 | 内容 |
+|---|---|
+| `01_ts_40k_16heads` | 基线（4 层，40k 步，valid 1.322） |
+| `02~06` | 四项消融：无 RMSNorm（1e-3/1e-4）、post-norm、NoPE、SiLU |
+| `07~09`、`14~15` | 学习率扫描 1e-4 / 3e-4 / 3e-3 / 1e-2 / 3e-2 |
+| `10~13` | batch 扫描 1 / 8 / 32 / 64 |
+| `16~18` | 关闭梯度裁剪的极端学习率（3e-2 / 0.1 / 10） |
+| `21~24` | 深度扫描 2 / 6 / 8 层，以及 8 层 × 384 同参数对照 |
+| `owt` | OpenWebText：32K BPE、40k 步训练 |
+| `generate`、`generate_owt` | 两个数据集的生成样例 |
 
 ## Git 提交
 
