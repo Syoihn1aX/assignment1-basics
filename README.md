@@ -11,7 +11,7 @@
 
 - 开发分支：`lab5-work`
 - 项目基础：`stanford-cs336/assignment1-basics` 原版 starter（基线提交 `a158843`）
-- 最新提交：`c3c3c63`（深度扫描与图表）
+- 最新提交：以 `git log --oneline -1` 为准
 
 ## 新增与修改的文件
 
